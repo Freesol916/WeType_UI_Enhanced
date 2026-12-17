@@ -33,7 +33,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -49,6 +51,7 @@ import com.kyant.capsule.ContinuousRoundedRectangle
 import com.xposed.wetypehook.R
 import com.xposed.wetypehook.wetype.graphics.SfSymbols
 import com.xposed.wetypehook.wetype.graphics.WeTypeColorOsMaterial
+import com.xposed.wetypehook.wetype.graphics.WeTypeGlassMaterial
 import com.xposed.wetypehook.wetype.graphics.WeTypeHyperMaterial
 import com.xposed.wetypehook.wetype.graphics.createWeTypeContinuousRoundedPath
 import com.xposed.wetypehook.wetype.settings.GlassMaterialOverrides
@@ -122,7 +125,7 @@ internal fun WeTypeKeyboardPreviewSection(
             Box(
                 modifier = Modifier.fillMaxWidth()
             ) {
-                PreviewBackdropLayer(backdropMode = backdropMode, blur = 0.dp, modifier = Modifier.matchParentSize())
+                PreviewBackdropLayer(backdropMode = backdropMode, blurModifier = Modifier, modifier = Modifier.matchParentSize())
                 Column(modifier = Modifier.fillMaxWidth()) {
                     // 顶部模拟 App 区域：右侧提供「壁纸 / 纯白 / 纯黑」底图切换。
                     Row(
@@ -174,7 +177,7 @@ internal fun WeTypeKeyboardPreviewSection(
 @Composable
 private fun PreviewBackdropLayer(
     backdropMode: Int,
-    blur: Dp,
+    blurModifier: Modifier,
     modifier: Modifier
 ) {
     when (backdropMode) {
@@ -184,7 +187,7 @@ private fun PreviewBackdropLayer(
             painter = painterResource(R.drawable.natural_texture_004),
             contentDescription = null,
             contentScale = ContentScale.Crop,
-            modifier = if (blur > 0.dp) modifier.blur(blur) else modifier
+            modifier = modifier.then(blurModifier)
         )
     }
 }
@@ -249,18 +252,29 @@ private fun MiniKeyboardBody(
     bloomModifier: @Composable (cornerRadius: Dp, enabled: Boolean) -> Modifier
 ) {
     val context = LocalContext.current
+    val density = LocalDensity.current
     val colorOsBlurActive = state.colorOsEffects?.blur == true
     val colorOsStrokeActive = state.colorOsEffects?.stroke == true
+    val systemBackgroundActive = state.hyperMaterialEnabled || colorOsBlurActive
+    val material = remember(systemBackgroundActive, state.isDark, state.backgroundColor, state.blurRadius, density.density) {
+        if (systemBackgroundActive) null else {
+            WeTypeGlassMaterial(state.isDark, state.backgroundColor, state.blurRadius, density.density)
+        }
+    }
+    val previewEffect = remember(material) {
+        material?.previewEffect()?.asComposeRenderEffect()
+    }
     val displayColor = when {
         colorOsBlurActive -> WeTypeColorOsMaterial.backgroundTint(state.isDark)
         state.hyperMaterialEnabled && state.glassOverrides.glass == null -> WeTypeHyperMaterial.fallbackColor(state.isDark)
+        material != null -> material.referenceColor
         else -> state.backgroundColor
     }
-    val systemBackgroundActive = state.hyperMaterialEnabled || colorOsBlurActive
-    val previewBlur = if (colorOsBlurActive) {
-        with(LocalDensity.current) { WeTypeColorOsMaterial.BACKGROUND_BLUR_RADIUS.toDp() }
-    } else {
-        (state.blurRadius / 3f).coerceAtLeast(0f).dp
+    val previewBlur = when {
+        colorOsBlurActive -> Modifier.blur(with(density) { WeTypeColorOsMaterial.BACKGROUND_BLUR_RADIUS.toDp() })
+        previewEffect != null -> Modifier.graphicsLayer { renderEffect = previewEffect }
+        material != null -> Modifier.blur(with(density) { material.previewRadius.toDp() })
+        else -> Modifier
     }
     val hostAssets = remember(context) {
         runCatching {
@@ -363,11 +377,16 @@ private fun MiniKeyboardBody(
         if (state.hyperMaterialEnabled) {
             hyperMaterialOverlay(Modifier.matchParentSize())
         } else {
-            PreviewBackdropLayer(backdropMode = backdropMode, blur = previewBlur, modifier = Modifier.matchParentSize())
+            PreviewBackdropLayer(backdropMode = backdropMode, blurModifier = previewBlur, modifier = Modifier.matchParentSize())
+            val coating = when {
+                material == null -> displayColor
+                previewEffect != null -> material.coating
+                else -> material.fallbackTint
+            }
             Box(
                 modifier = Modifier
                     .matchParentSize()
-                    .background(ComposeColor(displayColor))
+                    .background(ComposeColor(coating))
             )
         }
 

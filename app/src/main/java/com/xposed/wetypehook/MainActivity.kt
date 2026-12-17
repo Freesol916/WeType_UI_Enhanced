@@ -88,6 +88,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
@@ -98,8 +100,8 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
@@ -119,6 +121,7 @@ import com.kyant.capsule.ContinuousRoundedRectangle
 import com.xposed.wetypehook.ui.TabRowWithContour
 import com.xposed.wetypehook.ui.WeTypeKeyboardPreviewSection
 import com.xposed.wetypehook.ui.WeTypeKeyboardPreviewState
+import com.xposed.wetypehook.wetype.graphics.WeTypeBloomStrokeDrawable
 import com.xposed.wetypehook.wetype.graphics.MAX_CROP_ZOOM
 import com.xposed.wetypehook.wetype.graphics.WeTypeBackgroundImageSpec
 import com.xposed.wetypehook.wetype.graphics.WeTypeBackgroundImageStore
@@ -131,7 +134,8 @@ import com.xposed.wetypehook.wetype.graphics.viewportForCrop
 import com.xposed.wetypehook.wetype.graphics.WeTypeHyperMaterial
 import com.xposed.wetypehook.wetype.graphics.SfSymbols
 import com.xposed.wetypehook.wetype.graphics.SvgPathImporter
-import com.xposed.wetypehook.wetype.graphics.WeTypeBloomStrokeDrawable
+import com.xposed.wetypehook.wetype.graphics.WeTypeGlassHighlight
+import com.xposed.wetypehook.wetype.graphics.WeTypeGlassMaterial
 import com.xposed.wetypehook.wetype.graphics.WeTypeColorOsMaterial
 import com.xposed.wetypehook.wetype.graphics.WeTypeCornerRadii
 import com.xposed.wetypehook.wetype.graphics.createWeTypeContinuousRoundedPath
@@ -1107,6 +1111,7 @@ private fun WeTypeSettingsScreen(
                     bloomModifier = { previewCorner, bloomEnabled ->
                         Modifier.weTypePreviewBloom(
                             color = previewState.backgroundColor,
+                            blurRadius = previewState.blurRadius,
                             cornerRadius = previewCorner,
                             edgeHighlightEnabled = bloomEnabled,
                             edgeHighlightIntensity = previewState.edgeHighlightIntensity,
@@ -2441,6 +2446,7 @@ private class HyperMaterialPreviewLayout(context: Context, overrides: GlassMater
 @Composable
 private fun Modifier.weTypePreviewBloom(
     color: Int,
+    blurRadius: Int,
     cornerRadius: androidx.compose.ui.unit.Dp,
     edgeHighlightEnabled: Boolean,
     edgeHighlightIntensity: Int,
@@ -2448,15 +2454,41 @@ private fun Modifier.weTypePreviewBloom(
     edgeHighlightBorderLevel: Int,
     isDark: Boolean
 ): Modifier {
+    if (!edgeHighlightEnabled) return this
     val context = LocalContext.current
     val density = LocalDensity.current
-    val configuration = LocalConfiguration.current
-    val previewContext = remember(context, configuration, isDark) {
-        createPreviewContext(context, isDark)
-    }
     val cornerRadiusPx = with(density) { cornerRadius.toPx() }
     val previewCornerRadii = remember(cornerRadiusPx) {
         WeTypeCornerRadii(cornerRadiusPx, cornerRadiusPx, 0f, 0f)
+    }
+    if (edgeHighlightStyle == WeTypeSettings.EDGE_HIGHLIGHT_STYLE_CLEAR_GLASS) {
+        val intensity = (edgeHighlightIntensity * when (edgeHighlightBorderLevel) {
+            WeTypeSettings.EDGE_BORDER_SUBTLE -> 0.75f
+            WeTypeSettings.EDGE_BORDER_CRISP -> 1.25f
+            else -> 1f
+        }).roundToInt().coerceIn(0, 200)
+        if (intensity <= 0) return this
+        val material = remember(isDark, color, blurRadius, density.density) {
+            WeTypeGlassMaterial(isDark, color, blurRadius, density.density)
+        }
+        val highlight = remember(material, previewCornerRadii, intensity) {
+            WeTypeGlassHighlight(material, previewCornerRadii, intensity, localBackdrop = true)
+        }
+        return this.then(remember(highlight, material, previewCornerRadii, intensity) {
+            Modifier.drawWithCache {
+                highlight.updateStyle(material, previewCornerRadii, intensity)
+                highlight.setBounds(0, 0, size.width.roundToInt(), size.height.roundToInt())
+                onDrawBehind {
+                    drawIntoCanvas { canvas ->
+                        highlight.draw(canvas.nativeCanvas)
+                    }
+                }
+            }
+        })
+    }
+    val configuration = LocalConfiguration.current
+    val previewContext = remember(context, configuration, isDark) {
+        createPreviewContext(context, isDark)
     }
     // Color/intensity changes reuse the expensive shadow paths and blur filters.
     val bloomDrawable = remember(previewContext, previewCornerRadii) {

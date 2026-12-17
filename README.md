@@ -3,12 +3,12 @@
 
 # WeType UI Enhanced (Community Enhanced Fork)
 
-基于 [NEORUAA/WeType_UI_Enhanced](https://github.com/NEORUAA/WeType_UI_Enhanced)（`1.29.0`）二次开发的社区增强分支。<br/>
+基于 [NEORUAA/WeType_UI_Enhanced](https://github.com/NEORUAA/WeType_UI_Enhanced)（`1.30.0`）和 [Hobjl-lian/WeType_UI_Enhanced](https://github.com/Hobjl-lian/WeType_UI_Enhanced)（`1.29.0-enhanced.1`）二次开发的社区增强分支。<br/>
 在完整保留原版微信输入法界面美化、SF Pro 排版与 MIUI 全面屏解锁的基础上，进一步打磨了 **iOS 键盘细节质感、完整迷你键盘实时预览、自定义背景图、字体定制与剪贴板增强**。
 
 <p align="center">
 
-![Upstream](https://img.shields.io/badge/Upstream-1.29.0-2B9BF0)
+![Upstream](https://img.shields.io/badge/Upstream-1.30.0-2B9BF0)
 ![Android 12 or later](https://img.shields.io/badge/Android-12%2B-3DDC84?logo=android&logoColor=white)
 ![LSPosed 102](https://img.shields.io/badge/LSPosed-Modern_API_102-5C6BC0)
 ![Jetpack Compose](https://img.shields.io/badge/UI-Jetpack%20Compose-blue)
@@ -19,12 +19,23 @@
 
 ---
 
+## 版本来源
+
+本仓库是 `WeType UI Enhanced` 的社区增强分支，明确基于以下两个项目：
+
+- **核心上游**：[NEORUAA/WeType_UI_Enhanced](https://github.com/NEORUAA/WeType_UI_Enhanced) `1.30.0`，提供微信输入法界面美化的基础实现、SF Pro/SF Symbols 适配、通用玻璃材质、系统材质适配与全部核心 hook。
+- **自用增强基线**：[Hobjl-lian/WeType_UI_Enhanced](https://github.com/Hobjl-lian/WeType_UI_Enhanced) `v1.29.0-enhanced.1`，提供本分支保留的完整迷你键盘预览、自定义背景图、边缘高光三档、按键微投影、功能键材质区分、字体粗细、剪贴板增强和一键重启输入法等功能。
+
+当前版本 `1.30.0-enhanced.1` 将上述 `1.29.0-enhanced.1` 的增强功能移植到 `NEORUAA` 的 `1.30.0` 核心上，并接入 1.30 的染色玻璃和溢边高光实现。
+
+---
+
 ## 本分支相对上游新增与优化
 
 ### 1. iOS 键盘细节质感增强
 - **边缘高光三档风格（浅/深色独立）**：
-  - **清透玻璃（默认）**：移除原版向内扩散的宽黑内阴影，改用紧贴边缘的极细发丝轮廓线 + 纯净白色内高光，解决浅色纯白底 App（如微信）中键盘边缘发灰显脏的问题；
-  - 支持 **清透玻璃描边三档**（极淡 / 标准 / 清晰），也可自由切换 **纯高光** 或 **原版阴影**。
+  - **清透玻璃（默认）**：使用上游 1.30 的染色玻璃溢边高光，让描边与投影自然延伸到键盘上沿，同时保持键盘高度和触控区域不变；
+  - 支持 **清透玻璃描边三档**（极淡 / 标准 / 清晰），也可自由切换 **纯高光** 或 **原版阴影**；非清透风格继续使用自用版的高光/阴影绘制器。
 - **iOS 按键底部 1dp 实体微投影（浅/深色独立）**：
   - 采用 `clipOutPath` 抠出键帽主体，仅在按键底边紧贴弧度绘制无模糊实体落影，半透明键帽内部完全不染灰；
   - 支持独立开关及 `0% ~ 200%` 强度调节。
@@ -57,6 +68,22 @@
 ---
 
 ## 保留的上游原有特性
+
+### 通用模糊
+
+关闭系统材质时使用 Glasmio 风格染色玻璃。背景色与玻璃底色共用一层，降低背景不透明度会逐渐显出玻璃原色；模糊强度设为 0 时只保留自定义底色和已开启的高光。清透玻璃风格采用 1.30 的溢边高光绘制，描边和投影可以延伸到键盘上方，键盘高度与触控区域保持不变。支持窗口混色的设备还能直接调节模糊底图的明暗和色彩。通用模糊不包含折射。
+
+### 高级材质与液态玻璃
+
+在支持相应系统视效接口的 HyperOS 设备上，可在设置的「外观」分组中启用：
+
+- **高级材质**：采用超级小爱输入法的系统磨砂背景效果，保留模块的自定义平滑圆角。
+- **系统液态玻璃**：启用原生玻璃渲染，支持调节折射、厚度、模糊及高光等参数。
+- 两项功能默认关闭，需要系统视效处于开启状态；不支持的设备上对应开关不可用。
+
+在支持质感视效的 ColorOS 设备上，开启系统的「视觉模糊」或「流光轮廓」，再在模块中打开「使用 ColorOS 键盘质感视效」并保存。
+
+### 其余上游特性
 
 - 自定义浅色 / 深色模式窗口背景色、按键颜色、透明度、模糊强度、平滑圆角与边缘高光
 - 独立设置品牌强调色、候选词强调色、键盘图标颜色、工具栏图标背景透明度、候选词背景透明度/圆角与边距
@@ -100,7 +127,8 @@
 
 ## 开源致谢与许可
 
-- 衷心感谢上游项目 **[NEORUAA/WeType_UI_Enhanced](https://github.com/NEORUAA/WeType_UI_Enhanced)** 提供的卓越基础架构与持续更新
+- 衷心感谢核心上游 **[NEORUAA/WeType_UI_Enhanced](https://github.com/NEORUAA/WeType_UI_Enhanced)** 提供的卓越基础架构、1.30 玻璃材质与持续更新
+- 感谢自用增强基线 **[Hobjl-lian/WeType_UI_Enhanced](https://github.com/Hobjl-lian/WeType_UI_Enhanced)** 提供的 1.29 自用增强功能与界面设计
 - 感谢 [MIUI_IME_Unlock (MIT)](https://github.com/RC1844/MIUI_IME_Unlock) 提供的 MIUI 全面屏优化解锁功能
 - 感谢 [miuix](https://github.com/compose-miuix-ui/miuix) 与 [Capsule](https://github.com/Kyant0/Capsule) 提供的 Compose UI 与连续圆角库
 - 感谢 [DexKit](https://github.com/LuckyPray/DexKit) 提供的运行时特征检索能力
