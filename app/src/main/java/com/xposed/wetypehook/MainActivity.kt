@@ -1,6 +1,7 @@
 package com.xposed.wetypehook
 
 import android.app.Activity
+import android.view.Window
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -38,6 +39,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -118,7 +124,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import com.kyant.capsule.ContinuousRoundedRectangle
-import com.xposed.wetypehook.ui.TabRowWithContour
 import com.xposed.wetypehook.ui.WeTypeKeyboardPreviewSection
 import com.xposed.wetypehook.ui.WeTypeKeyboardPreviewState
 import com.xposed.wetypehook.wetype.graphics.WeTypeBloomStrokeDrawable
@@ -131,6 +136,21 @@ import com.xposed.wetypehook.wetype.graphics.WeTypeCropViewport
 import com.xposed.wetypehook.wetype.graphics.clampViewport
 import com.xposed.wetypehook.wetype.graphics.cropForViewport
 import com.xposed.wetypehook.wetype.graphics.viewportForCrop
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.CompositionLocalProvider
+import top.yukonga.miuix.kmp.squircle.LocalSquircleEnabled
+import top.yukonga.miuix.kmp.symbol.toImageVector
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
+import top.yukonga.miuix.kmp.blur.LayerBackdrop
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassTopAppBar
+import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
+import top.yukonga.miuix.kmp.glass.GlassIconButton
+import top.yukonga.miuix.kmp.glass.GlassTextField
+import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassDialogButton
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import com.xposed.wetypehook.wetype.graphics.WeTypeHyperMaterial
 import com.xposed.wetypehook.wetype.graphics.SfSymbols
 import com.xposed.wetypehook.wetype.graphics.SvgPathImporter
@@ -158,25 +178,19 @@ import top.yukonga.miuix.kmp.basic.CardDefaults
 import com.xposed.wetypehook.ui.ColorPalette
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.SmallTitle
-import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TopAppBar
-import top.yukonga.miuix.kmp.basic.rememberTopAppBarState
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
-import top.yukonga.miuix.kmp.icon.basic.ArrowRight
+import top.yukonga.miuix.kmp.preference.SliderPreference
+import top.yukonga.miuix.kmp.icon.symbol.ArrowRight
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Info
-import top.yukonga.miuix.kmp.icon.extended.Ok
+import top.yukonga.miuix.kmp.icon.symbol.Info
+import top.yukonga.miuix.kmp.icon.symbol.Ok
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.darkColorScheme
 import top.yukonga.miuix.kmp.theme.lightColorScheme
@@ -376,7 +390,7 @@ private fun ActivationEntryScreen(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Icon(
-                    imageVector = MiuixIcons.Info,
+                    imageVector = MiuixIcons.Symbol.Info.toImageVector(),
                     contentDescription = null,
                     tint = MiuixTheme.colorScheme.primary,
                     modifier = Modifier
@@ -461,24 +475,29 @@ private fun ActivationEntryScreen(
 
 @Composable
 internal fun WeTypeSettingsApp(
-    settingsContext: Context
+    settingsContext: Context,
+    window: Window?
 ) {
     val darkMode = isSystemInDarkTheme()
     MiuixTheme(colors = if (darkMode) darkColorScheme() else lightColorScheme()) {
-        SyncSystemBars(darkMode = darkMode)
-        WeTypeSettingsScreen(
-            settingsContext = settingsContext
-        )
+        SyncSystemBars(darkMode = darkMode, hostWindow = window)
+        val supported = isRuntimeShaderSupported()
+        val page = if (supported) rememberLayerBackdrop() else null
+        CompositionLocalProvider(LocalSquircleEnabled provides supported) {
+            Scaffold(containerColor = ComposeColor.Transparent) { _ ->
+                WeTypeSettingsScreen(settingsContext, page)
+            }
+        }
     }
 }
 
 @Composable
-private fun SyncSystemBars(darkMode: Boolean) {
+private fun SyncSystemBars(darkMode: Boolean, hostWindow: Window? = null) {
     val view = LocalView.current
     if (view.isInEditMode) return
 
     SideEffect {
-        val window = (view.context as? Activity)?.window ?: return@SideEffect
+        val window = hostWindow ?: (view.context as? Activity)?.window ?: return@SideEffect
         val systemBarColor = if (darkMode) Color.BLACK else Color.parseColor("#F7F7F7")
         window.statusBarColor = systemBarColor
         window.navigationBarColor = systemBarColor
@@ -665,7 +684,8 @@ private class AppearanceDraft(snapshot: WeTypeSettings.Snapshot) {
 
 @Composable
 private fun WeTypeSettingsScreen(
-    settingsContext: Context
+    settingsContext: Context,
+    page: LayerBackdrop?
 ) {
     val context = LocalContext.current
     val resources = LocalResources.current
@@ -1019,122 +1039,132 @@ private fun WeTypeSettingsScreen(
         }
     }
 
-    val scrollBehavior = MiuixScrollBehavior(state = rememberTopAppBarState())
-
-    Box(modifier = Modifier.fillMaxSize()) {
-    Scaffold(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MiuixTheme.colorScheme.background),
-        topBar = {
-            Column(modifier = Modifier.background(MiuixTheme.colorScheme.surface)) {
-                TopAppBar(
-                    title = stringResource(R.string.settings_title),
-                    scrollBehavior = scrollBehavior,
-                    navigationIcon = {
-                        ModuleActivationTag(
-                            status = activationStatus,
-                        )
-                    },
-                    actions = {
-                        IconButton(
-                            onClick = { saveSettings() }
-                        ) {
-                            Icon(
-                                imageVector = MiuixIcons.Ok,
-                                contentDescription = stringResource(R.string.settings_save_title)
-                            )
-                        }
-                    },
+    val scrollBehavior = MiuixScrollBehavior()
+    val list = rememberLazyListState()
+    val surface = MiuixTheme.colorScheme.surface
+    val body = if (page != null) rememberLayerBackdrop(backgroundColor = surface) else null
+    val pinPreview = LocalConfiguration.current.screenHeightDp >= 600
+    val preview: @Composable () -> Unit = {
+        val previewState = WeTypeKeyboardPreviewState(
+            glassOverrides = draft.previewGlassOverrides,
+            hyperMaterialEnabled = hyperMaterialEnabled,
+            colorOsEffects = activeColorOsEffects,
+            backgroundColor = effectiveColor(WeTypeSettings.BACKGROUND_COLOR_ID),
+            blurRadius = draft.blurRadius,
+            cornerRadius = draft.cornerRadius,
+            keyCornerRadius = draft.keyCornerRadius,
+            edgeHighlightEnabled = draft.edgeHighlightEnabled,
+            edgeHighlightIntensity = draft.edgeHighlightIntensity,
+            edgeHighlightStyle = draft.edgeHighlightStyle,
+            edgeHighlightBorderLevel = draft.edgeHighlightBorderLevel,
+            iosKeyShadowEnabled = draft.iosKeyShadowEnabled,
+            iosKeyShadowIntensity = draft.iosKeyShadowIntensity,
+            functionKeyTintEnabled = draft.functionKeyTintEnabled,
+            functionKeyTintIntensity = draft.functionKeyTintIntensity,
+            lightKeyColor = keyColorValue(false),
+            darkKeyColor = keyColorValue(true),
+            themeColor = effectiveColor("theme_color"),
+            candidateColor = effectiveColor(CANDIDATE_COLOR_GROUP_ID),
+            iconColor = effectiveColor(ICON_COLOR_GROUP_ID),
+            toolbarIconBgOpacity = draft.toolbarIconBgOpacity,
+            candidateBackgroundAlpha = draft.candidateBackgroundAlpha,
+            candidateBackgroundCorner = draft.candidateBackgroundCorner,
+            candidateLeftMarginDp = draft.candidateBackgroundLeftMarginDp.toIntOrNull()
+                ?: WeTypeSettings.DEFAULT_CANDIDATE_BACKGROUND_LEFT_MARGIN_DP,
+            pinyinLeftMarginDp = draft.candidatePinyinLeftMarginDp.toIntOrNull()
+                ?: WeTypeSettings.DEFAULT_CANDIDATE_PINYIN_LEFT_MARGIN_DP,
+            followSystemFont = followSystemFont,
+            fontWeight = fontWeight,
+            isDark = currentModeIsDark,
+            backgroundImage = if (backgroundImageEnabled) backgroundImagePreview else null,
+            backgroundImageOpacity = backgroundImageOpacity,
+            backgroundImageDim = backgroundImageDim,
+            backgroundImageDarkDim = backgroundImageDarkDim,
+            backgroundImageScaleMode = backgroundImageScaleMode
+        )
+        WeTypeKeyboardPreviewSection(
+            state = previewState,
+            hyperMaterialOverlay = { overlayMod ->
+                HyperMaterialPreview(
+                    overrides = previewState.glassOverrides,
+                    tintColor = previewState.backgroundColor,
+                    isDark = previewState.isDark,
+                    cornerRadius = previewState.cornerRadius,
+                    modifier = overlayMod
                 )
-                TabRowWithContour(
-                    tabs = listOf(
-                        stringResource(R.string.settings_light_mode),
-                        stringResource(R.string.settings_dark_mode)
-                    ),
-                    selectedTabIndex = if (currentModeIsDark) 1 else 0,
-                    onTabSelected = { currentModeIsDark = it == 1 },
-                    height = 40.dp,
-                    itemSpacing = 2.dp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp)
-                )
-                val previewState = WeTypeKeyboardPreviewState(
-                    glassOverrides = draft.previewGlassOverrides,
-                    hyperMaterialEnabled = hyperMaterialEnabled,
-                    colorOsEffects = activeColorOsEffects,
-                    backgroundColor = effectiveColor(WeTypeSettings.BACKGROUND_COLOR_ID),
-                    blurRadius = draft.blurRadius,
-                    cornerRadius = draft.cornerRadius,
-                    keyCornerRadius = draft.keyCornerRadius,
-                    edgeHighlightEnabled = draft.edgeHighlightEnabled,
-                    edgeHighlightIntensity = draft.edgeHighlightIntensity,
-                    edgeHighlightStyle = draft.edgeHighlightStyle,
-                    edgeHighlightBorderLevel = draft.edgeHighlightBorderLevel,
-                    iosKeyShadowEnabled = draft.iosKeyShadowEnabled,
-                    iosKeyShadowIntensity = draft.iosKeyShadowIntensity,
-                    functionKeyTintEnabled = draft.functionKeyTintEnabled,
-                    functionKeyTintIntensity = draft.functionKeyTintIntensity,
-                    lightKeyColor = keyColorValue(false),
-                    darkKeyColor = keyColorValue(true),
-                    themeColor = effectiveColor("theme_color"),
-                    candidateColor = effectiveColor(CANDIDATE_COLOR_GROUP_ID),
-                    iconColor = effectiveColor(ICON_COLOR_GROUP_ID),
-                    toolbarIconBgOpacity = draft.toolbarIconBgOpacity,
-                    candidateBackgroundAlpha = draft.candidateBackgroundAlpha,
-                    candidateBackgroundCorner = draft.candidateBackgroundCorner,
-                    candidateLeftMarginDp = draft.candidateBackgroundLeftMarginDp.toIntOrNull()
-                        ?: WeTypeSettings.DEFAULT_CANDIDATE_BACKGROUND_LEFT_MARGIN_DP,
-                    pinyinLeftMarginDp = draft.candidatePinyinLeftMarginDp.toIntOrNull()
-                        ?: WeTypeSettings.DEFAULT_CANDIDATE_PINYIN_LEFT_MARGIN_DP,
-                    followSystemFont = followSystemFont,
-                    fontWeight = fontWeight,
-                    isDark = currentModeIsDark,
-                    backgroundImage = if (backgroundImageEnabled) backgroundImagePreview else null,
-                    backgroundImageOpacity = backgroundImageOpacity,
-                    backgroundImageDim = backgroundImageDim,
-                    backgroundImageDarkDim = backgroundImageDarkDim,
-                    backgroundImageScaleMode = backgroundImageScaleMode
-                )
-                WeTypeKeyboardPreviewSection(
-                    state = previewState,
-                    hyperMaterialOverlay = { overlayMod ->
-                        HyperMaterialPreview(
-                            overrides = previewState.glassOverrides,
-                            tintColor = previewState.backgroundColor,
-                            isDark = previewState.isDark,
-                            cornerRadius = previewState.cornerRadius,
-                            modifier = overlayMod
-                        )
-                    },
-                    bloomModifier = { previewCorner, bloomEnabled ->
-                        Modifier.weTypePreviewBloom(
-                            color = previewState.backgroundColor,
-                            blurRadius = previewState.blurRadius,
-                            cornerRadius = previewCorner,
-                            edgeHighlightEnabled = bloomEnabled,
-                            edgeHighlightIntensity = previewState.edgeHighlightIntensity,
-                            edgeHighlightStyle = previewState.edgeHighlightStyle,
-                            edgeHighlightBorderLevel = previewState.edgeHighlightBorderLevel,
-                            isDark = previewState.isDark
-                        )
-                    }
+            },
+            bloomModifier = { previewCorner, bloomEnabled ->
+                Modifier.weTypePreviewBloom(
+                    color = previewState.backgroundColor,
+                    blurRadius = previewState.blurRadius,
+                    cornerRadius = previewCorner,
+                    edgeHighlightEnabled = bloomEnabled,
+                    edgeHighlightIntensity = previewState.edgeHighlightIntensity,
+                    edgeHighlightStyle = previewState.edgeHighlightStyle,
+                    edgeHighlightBorderLevel = previewState.edgeHighlightBorderLevel,
+                    isDark = previewState.isDark
                 )
             }
+        )
+    }
+
+    // Dialogs sample the whole page. Header controls sample only the scrolling body.
+    Scaffold(
+        modifier = if (page != null) Modifier.layerBackdrop(page) else Modifier,
+        topBar = {
+            GlassTopAppBar(
+                title = stringResource(R.string.settings_title),
+                expandable = false,
+                isContentScrolled = list.canScrollBackward,
+                scrollBehavior = scrollBehavior,
+                backdrop = body,
+                progressiveBlur = body != null,
+                navigationIcon = { ModuleActivationTag(status = activationStatus) },
+                actions = {
+                    GlassIconButton(onClick = { saveSettings() }) {
+                        Icon(
+                            imageVector = MiuixIcons.Symbol.Ok.toImageVector(),
+                            contentDescription = stringResource(R.string.settings_save_title),
+                            tint = MiuixTheme.colorScheme.primary
+                        )
+                    }
+                },
+                bottomContent = {
+                    Column {
+                        GlassSegmentedTabRow(
+                            tabs = listOf(
+                                stringResource(R.string.settings_light_mode),
+                                stringResource(R.string.settings_dark_mode)
+                            ),
+                            selectedIndex = if (currentModeIsDark) 1 else 0,
+                            onSelect = { currentModeIsDark = it == 1 },
+                            backdrop = body ?: rememberLayerBackdrop(),
+                            surfaceAlpha = if (body != null) 1f else 0f,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)
+                        )
+                        if (pinPreview) preview()
+                    }
+                }
+            )
         }
     ) { paddingValues ->
         LazyColumn(
+            state = list,
             modifier = Modifier
                 .fillMaxSize()
+                .then(if (body != null) Modifier.layerBackdrop(body) else Modifier.background(surface))
+                .navigationBarsPadding()
+                .imePadding()
                 .overScrollVertical()
                 .nestedScroll(scrollBehavior.nestedScrollConnection),
+            overscrollEffect = null,
             contentPadding = PaddingValues(
                 top = paddingValues.calculateTopPadding(),
                 bottom = 24.dp
             ),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            if (!pinPreview) item { preview() }
             // 颜色分组
             item {
                 SmallTitle(
@@ -1158,6 +1188,7 @@ private fun WeTypeSettingsScreen(
                         )
 
                         ColorPreferenceItem(
+                            backdrop = page,
                             title = stringResource(R.string.settings_custom_color),
                             color = effectiveColor(WeTypeSettings.BACKGROUND_COLOR_ID),
                             isDark = currentModeIsDark,
@@ -1172,6 +1203,7 @@ private fun WeTypeSettingsScreen(
                         val currentKeyGroup = keyColorGroup(currentModeIsDark)
 
                         ColorPreferenceItem(
+                            backdrop = page,
                             title = if (currentModeIsDark) {
                                 stringResource(R.string.settings_dark_key_color_title)
                             } else {
@@ -1250,12 +1282,12 @@ private fun WeTypeSettingsScreen(
                     insideMargin = PaddingValues(0.dp)
                 ) {
                     Column {
-                        MiuixSwitchWidget(
+                        SwitchPreference(
                             title = stringResource(
                                 if (colorOsMaterialSupported) R.string.settings_coloros_material_title
                                 else R.string.settings_hyper_material_title
                             ),
-                            description = stringResource(
+                            summary = stringResource(
                                 when {
                                     colorOsMaterialAvailable -> R.string.settings_coloros_material_desc
                                     colorOsMaterialSupported -> R.string.settings_coloros_material_unavailable
@@ -1280,10 +1312,10 @@ private fun WeTypeSettingsScreen(
                             )
                         }
                         HorizontalDivider()
-                        MiuixSwitchWidget(
+                        SwitchPreference(
                             enabled = customBackgroundEffectsEnabled,
                             title = stringResource(R.string.settings_edge_highlight_title),
-                            description = stringResource(R.string.settings_edge_highlight_desc),
+                            summary = stringResource(R.string.settings_edge_highlight_desc),
                             checked = draft.edgeHighlightEnabled,
                             onCheckedChange = { draft.edgeHighlightEnabled = it }
                         )
@@ -1353,9 +1385,9 @@ private fun WeTypeSettingsScreen(
 
                         HorizontalDivider()
 
-                        MiuixSwitchWidget(
+                        SwitchPreference(
                             title = stringResource(R.string.settings_ios_key_shadow_title),
-                            description = stringResource(R.string.settings_ios_key_shadow_desc),
+                            summary = stringResource(R.string.settings_ios_key_shadow_desc),
                             checked = draft.iosKeyShadowEnabled,
                             onCheckedChange = { draft.iosKeyShadowEnabled = it }
                         )
@@ -1373,9 +1405,9 @@ private fun WeTypeSettingsScreen(
 
                         HorizontalDivider()
 
-                        MiuixSwitchWidget(
+                        SwitchPreference(
                             title = stringResource(R.string.settings_function_key_tint_title),
-                            description = stringResource(R.string.settings_function_key_tint_desc),
+                            summary = stringResource(R.string.settings_function_key_tint_desc),
                             checked = draft.functionKeyTintEnabled,
                             onCheckedChange = { draft.functionKeyTintEnabled = it }
                         )
@@ -1417,6 +1449,7 @@ private fun WeTypeSettingsScreen(
 
                         appearanceSectionGroups.forEach { group ->
                             ColorPreferenceItem(
+                                backdrop = page,
                                 title = group.displayName,
                                 color = effectiveColor(group.id),
                                 isDark = currentModeIsDark,
@@ -1475,9 +1508,9 @@ private fun WeTypeSettingsScreen(
                     insideMargin = PaddingValues(0.dp)
                 ) {
                     Column {
-                        MiuixSwitchWidget(
+                        SwitchPreference(
                             title = stringResource(R.string.settings_follow_system_font_title),
-                            description = stringResource(R.string.settings_follow_system_font_desc),
+                            summary = stringResource(R.string.settings_follow_system_font_desc),
                             checked = followSystemFont,
                             onCheckedChange = { followSystemFont = it }
                         )
@@ -1520,27 +1553,27 @@ private fun WeTypeSettingsScreen(
                     insideMargin = PaddingValues(0.dp)
                 ) {
                     Column {
-                        MiuixSwitchWidget(
+                        SwitchPreference(
                             title = stringResource(R.string.settings_clipboard_cross_device_title),
-                            description = stringResource(R.string.settings_clipboard_cross_device_desc),
+                            summary = stringResource(R.string.settings_clipboard_cross_device_desc),
                             checked = clipboardCrossDevice,
                             onCheckedChange = { clipboardCrossDevice = it }
                         )
 
                         HorizontalDivider()
 
-                        MiuixSwitchWidget(
+                        SwitchPreference(
                             title = stringResource(R.string.settings_clipboard_retention_title),
-                            description = stringResource(R.string.settings_clipboard_retention_desc),
+                            summary = stringResource(R.string.settings_clipboard_retention_desc),
                             checked = clipboardUnlimitedRetention,
                             onCheckedChange = { clipboardUnlimitedRetention = it }
                         )
 
                         HorizontalDivider()
 
-                        MiuixSwitchWidget(
+                        SwitchPreference(
                             title = stringResource(R.string.settings_clipboard_text_length_title),
-                            description = stringResource(R.string.settings_clipboard_text_length_desc),
+                            summary = stringResource(R.string.settings_clipboard_text_length_desc),
                             checked = clipboardUnlimitedTextLength,
                             onCheckedChange = { clipboardUnlimitedTextLength = it }
                         )
@@ -1558,16 +1591,16 @@ private fun WeTypeSettingsScreen(
                     insideMargin = PaddingValues(0.dp)
                 ) {
                     Column {
-                        MiuixSwitchWidget(
+                        SwitchPreference(
                             title = stringResource(R.string.settings_disable_hot_update_title),
-                            description = stringResource(R.string.settings_disable_hot_update_desc),
+                            summary = stringResource(R.string.settings_disable_hot_update_desc),
                             checked = disableHotUpdate,
                             onCheckedChange = { disableHotUpdate = it }
                         )
                         HorizontalDivider()
-                        MiuixSwitchWidget(
+                        SwitchPreference(
                             title = stringResource(R.string.settings_hide_launcher_icon_title),
-                            description = stringResource(
+                            summary = stringResource(
                                 R.string.settings_hide_launcher_icon_desc,
                                 SecretCodeReceiver.SECRET_CODE
                             ),
@@ -1638,7 +1671,6 @@ private fun WeTypeSettingsScreen(
             }
         )
     }
-    }
 }
 
 @Composable
@@ -1677,9 +1709,9 @@ private fun BackgroundImageSettingsCard(
                     summary = stringResource(R.string.settings_background_image_hyper_material_disabled)
                 )
             } else {
-                MiuixSwitchWidget(
+                SwitchPreference(
                     title = stringResource(R.string.settings_background_image_enabled_title),
-                    description = stringResource(R.string.settings_background_image_enabled_desc),
+                    summary = stringResource(R.string.settings_background_image_enabled_desc),
                     checked = enabled,
                     enabled = hasImage,
                     onCheckedChange = onEnabledChange
@@ -1816,13 +1848,15 @@ private fun BackgroundImageSettingsCard(
                         max = 100,
                         onValueChange = onDarkDimChange
                     )
-                    TabRowWithContour(
+                    GlassSegmentedTabRow(
                         tabs = listOf(
                             stringResource(R.string.settings_background_image_scale_crop),
                             stringResource(R.string.settings_background_image_scale_stretch)
                         ),
-                        selectedTabIndex = scaleMode.coerceIn(0, 1),
-                        onTabSelected = onScaleModeChange,
+                        selectedIndex = scaleMode.coerceIn(0, 1),
+                        onSelect = onScaleModeChange,
+                        backdrop = rememberLayerBackdrop(),
+                        surfaceAlpha = 0f,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 12.dp)
@@ -2157,7 +2191,8 @@ private fun MiuixOptionPreference(
         enabled = enabled,
         onClick = { if (enabled) showDialog = true }
     )
-    OverlayDialog(
+    GlassDialog(
+        backdrop = rememberLayerBackdrop(),
         show = showDialog,
         title = title,
         onDismissRequest = { showDialog = false }
@@ -2175,7 +2210,7 @@ private fun MiuixOptionPreference(
                     endActions = {
                         if (selected) {
                             Icon(
-                                imageVector = MiuixIcons.Ok,
+                                imageVector = MiuixIcons.Symbol.Ok.toImageVector(),
                                 contentDescription = null,
                                 tint = MiuixTheme.colorScheme.primary
                             )
@@ -2208,9 +2243,9 @@ private fun GlassOverrideEditor(
     val radii = read(GlassOverrideField.BLUR_RADII)?.blurRadii ?: GlassSliderParameter.startingBlurRadii()
     val bloom = read(GlassOverrideField.BLOOM)?.bloom ?: GlassSliderParameter.startingBloom()
     val valid = GlassOverrideField.entries.all { read(it) != null }
-    MiuixSwitchWidget(
+    SwitchPreference(
         title = stringResource(R.string.settings_glass_custom),
-        description = stringResource(
+        summary = stringResource(
             if (enabled) R.string.settings_glass_custom_desc else R.string.settings_glass_unavailable
         ),
         checked = glass != null,
@@ -2297,7 +2332,7 @@ private fun GlassOverrideEditor(
         onClick = { rawExpanded = !rawExpanded },
         endActions = {
             Icon(
-                imageVector = MiuixIcons.Basic.ArrowRight,
+                imageVector = MiuixIcons.Symbol.ArrowRight.toImageVector(),
                 contentDescription = null,
                 tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
                 modifier = Modifier.size(width = 10.dp, height = 16.dp).rotate(arrowRotation)
@@ -2342,7 +2377,7 @@ private fun GlassRawOverrideEditor(
                     onValueChange = { if (it.length <= 4096) onValueChange(index, it) },
                     label = stringResource(R.string.settings_glass_default),
                     singleLine = field == GlassOverrideField.MATERIAL_TYPE || field == GlassOverrideField.BLUR_RADII,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().revealOnIme()
                 )
                 if (!valid) {
                     Text(stringResource(R.string.settings_glass_invalid), color = MiuixTheme.colorScheme.error,
@@ -2644,7 +2679,7 @@ private fun IconShapePreferenceItem(
             value = value,
             onValueChange = onValueChange,
             label = stringResource(R.string.settings_icon_shape_label),
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth().revealOnIme()
         )
         Spacer(modifier = Modifier.height(4.dp))
         if (launchSvgPicker != null) {
@@ -2668,6 +2703,7 @@ private fun IconShapePreferenceItem(
 
 @Composable
 private fun ColorPreferenceItem(
+    backdrop: LayerBackdrop?,
     title: String,
     color: Int,
     isDark: Boolean,
@@ -2714,7 +2750,8 @@ private fun ColorPreferenceItem(
         }
     )
 
-    OverlayDialog(
+    GlassDialog(
+        backdrop = backdrop,
         show = showDialog,
         title = title,
         onDismissRequest = ::dismiss
@@ -2760,10 +2797,10 @@ private fun ColorPreferenceItem(
                         },
                         showPreview = false
                     )
-                    TextField(
+                    GlassTextField(
                         value = hexInput,
                         onValueChange = { raw ->
-                            val sanitized = sanitizeHexColorInput(raw) ?: return@TextField
+                            val sanitized = sanitizeHexColorInput(raw) ?: return@GlassTextField
                             hexInput = sanitized
                             parseEditorColor(sanitized, selectedColor)?.let { selectedColor = it }
                         },
@@ -2787,22 +2824,24 @@ private fun ColorPreferenceItem(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                TextButton(
-                    text = stringResource(R.string.settings_cancel),
+                GlassDialogButton(
                     onClick = ::dismiss,
                     modifier = Modifier.weight(1f)
-                )
-                TextButton(
-                    text = stringResource(R.string.settings_confirm),
+                ) {
+                    Text(stringResource(R.string.settings_cancel), style = MiuixTheme.textStyles.button)
+                }
+                GlassDialogButton(
+                    role = GlassDialogButtonRole.Primary,
                     onClick = {
                         if (followingDraft) onColorChange(sourceColor, true)
                         else parsedColor?.let { onColorChange(it, false) }
                         dismiss()
                     },
                     enabled = followingDraft || parsedColor != null,
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
                     modifier = Modifier.weight(1f)
-                )
+                ) {
+                    Text(stringResource(R.string.settings_confirm), style = MiuixTheme.textStyles.button)
+                }
             }
         }
     }
@@ -2838,6 +2877,19 @@ private fun ColorSwatch(color: Int, modifier: Modifier = Modifier) {
 }
 
 @Composable
+private fun Modifier.revealOnIme(): Modifier {
+    val requester = remember { BringIntoViewRequester() }
+    var focused by remember { mutableStateOf(false) }
+    if (focused) {
+        val bottom = WindowInsets.ime.getBottom(LocalDensity.current)
+        LaunchedEffect(bottom) {
+            if (bottom > 0) requester.bringIntoView()
+        }
+    }
+    return bringIntoViewRequester(requester).onFocusChanged { focused = it.hasFocus }
+}
+
+@Composable
 private fun NumericTextSettingItem(
     title: String,
     summary: String,
@@ -2864,7 +2916,7 @@ private fun NumericTextSettingItem(
             value = value,
             onValueChange = onValueChange,
             singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().revealOnIme(),
             label = "DP"
         )
     }
@@ -2897,63 +2949,14 @@ private fun SliderPreferenceItem(
     format: (Float) -> String,
     onValueChange: (Float) -> Unit
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .alpha(if (enabled) 1f else 0.38f)
-            .padding(16.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = title,
-                style = MiuixTheme.textStyles.main,
-                modifier = Modifier.weight(1f)
-            )
-            Text(
-                text = format(value),
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                style = MiuixTheme.textStyles.main
-            )
-        }
-        Spacer(modifier = Modifier.height(8.dp))
-        Slider(
-            enabled = enabled,
-            value = value.coerceIn(range),
-            onValueChange = { onValueChange(((it / step).roundToInt() * step).coerceIn(range)) },
-            valueRange = range,
-            modifier = Modifier.fillMaxWidth().semantics { contentDescription = title }
-        )
-    }
-}
-
-@Composable
-private fun MiuixSwitchWidget(
-    title: String,
-    description: String? = null,
-    checked: Boolean,
-    enabled: Boolean = true,
-    onCheckedChange: (Boolean) -> Unit
-) {
-    val toggleAction = {
-        if (enabled) onCheckedChange(!checked)
-    }
-
-    BasicComponent(
+    SliderPreference(
         title = title,
-        modifier = Modifier.alpha(if (enabled) 1f else 0.38f),
+        valueText = format(value),
         enabled = enabled,
-        summary = description,
-        onClick = toggleAction,
-        endActions = {
-            Switch(
-                enabled = enabled,
-                checked = checked,
-                onCheckedChange = onCheckedChange
-            )
-        }
+        value = value.coerceIn(range),
+        onValueChange = { onValueChange(((it / step).roundToInt() * step).coerceIn(range)) },
+        valueRange = range,
+        modifier = Modifier.semantics { contentDescription = title }
     )
 }
 
